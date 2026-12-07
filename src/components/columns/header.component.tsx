@@ -2,7 +2,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Badge } from "./badge.component";
-import { ColumnModel } from "src/models/column-model";
+import { ColumnModel } from "../../models/column-model";
 
 type Props = {
   column: ColumnModel;

@@ -59,7 +59,6 @@
     "react-native": "0.76.5",
     "react-native-builder-bob": "^0.35.2",
     "react-native-gesture-handler": "^2.21.2",
-    "react-native-responsive-fontsize": "^0.5.1",
     "release-it": "^17.10.0",
     "typescript": "^5.7.2"
   },
@@ -118,6 +117,7 @@
     ]
   },
   "dependencies": {
-    "react-timeout": "^2.0.1"
+    "react-timeout": "^2.0.1",
+    "react-native-responsive-fontsize": "^0.5.1"
   }
 }
