@@ -35,10 +35,10 @@ The upgrade to React Native 0.76 / React 19 and the related type fixes were done
 
 ## Installation
 
-Not published to npm. Install it from GitHub, together with its runtime dependencies:
+Not published to npm. Install it from GitHub, together with its peer dependency `react-native-gesture-handler`:
 
 ```sh
-npm install github:JairFsl/react-native-kanban-board react-native-gesture-handler react-native-responsive-fontsize
+npm install github:JairFsl/react-native-kanban-board react-native-gesture-handler
 ```
 
 Metro uses the TypeScript sources directly (`"react-native": "src/index"` in `package.json`).
