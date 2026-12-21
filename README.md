@@ -6,9 +6,7 @@ This is a fork of [`@intechnity/react-native-kanban-board`](https://github.com/I
 
 > ⚠️ This fork is tailored to that app. The card model has domain-specific fields (vehicle plate, model, model year, contact), so its API is **not compatible** with the original library. See [Breaking changes](#breaking-changes-from-the-original).
 
-<!-- Grave um GIF da versão modificada e descomente:
-<img src="./docs/demo.gif" height="500" alt="Kanban board demo">
--->
+<img src="./docs/demo.gif" height="500" alt="Kanban board demo: dragging service orders between columns">
 
 ## What's different in this fork
 
