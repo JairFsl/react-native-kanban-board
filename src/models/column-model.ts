@@ -33,7 +33,7 @@ export class ColumnModel {
    * Creates a new ColumnModel instance.
    * @param {string} id - The ID of the column.
    * @param {string} title - The title of the column.
-   * @param {string} color - The color of the circle aside from the Title.
+   * @param {string} color - Color of the dot next to the title.
    * @param {*} value - The value associated with the column.
    */
   constructor(id: string, title: string, color: string, value: any) {

@@ -1,6 +1,5 @@
-/* eslint-disable react-native/no-inline-styles */
 import React from "react";
-import { StyleProp, View, ViewStyle } from "react-native";
+import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 
 type Props = {
   color: string;
@@ -9,19 +8,17 @@ type Props = {
 
 export class Dot extends React.PureComponent<Props> {
   render() {
-    return (
-      <View
-        style={[
-          {
-            height: 10,
-            width: 10,
-            borderRadius: 5,
-            margin: 5,
-            backgroundColor: this.props.color,
-          },
-          this.props.style,
-        ]}
-      />
-    );
+    const { color, style } = this.props;
+
+    return <View style={[styles.dot, { backgroundColor: color }, style]} />;
   }
 }
+
+const styles = StyleSheet.create({
+  dot: {
+    height: 10,
+    width: 10,
+    borderRadius: 5,
+    margin: 5,
+  },
+});

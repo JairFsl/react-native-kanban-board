@@ -1,15 +1,4 @@
-export function logError(err: any) {
-  const asError = err as Error;
-  const asString = err as string;
-
-  console.error(err);
-
-  if (asError != null) {
-    console.error(asError.message);
-    console.error(asError.stack);
-  } else if (asString != null) {
-    console.error(asString);
-  } else {
-    console.error(JSON.stringify(err));
-  }
+/** Logs an error from the board without losing its stack trace. */
+export function logError(context: string, error: unknown) {
+  console.error(`[KanbanBoard] ${context}:`, error);
 }

@@ -2,7 +2,7 @@
   "compilerOptions": {
     "baseUrl": "./",
     "paths": {
-      "@intechnity/react-native-kanban-board": ["./src/index"]
+      "react-native-kanban-board": ["./src/index"]
     },
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,

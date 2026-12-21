@@ -1,4 +1,3 @@
-/* eslint-disable react-native/no-inline-styles */
 import React from "react";
 import {
   TouchableOpacity,
@@ -11,48 +10,45 @@ import {
 } from "react-native";
 
 import { CardModel } from "../../models/card-model";
-import { KanbanContext, withKanbanContext } from "../kanban-context.provider";
 
 export type CardExternalProps = {
   /**
-   * Callback function invoked when the card is pressed.
-   * @param {CardModel} model - The card model representing the pressed card.
+   * Called when a card is pressed.
+   * @param {CardModel} model - The pressed card.
    */
   onCardPress?: (model: CardModel) => void;
 
   /**
-   * Function that renders the content of the card.
-   * @param {CardModel} model - The card model to render the content for.
-   * @returns {React.ReactNode | null} - The JSX element representing the card content, or null to render the default content.
+   * Renders custom card content, replacing the default one.
+   * @param {CardModel} model - The card to render.
    */
   renderCardContent?(model: CardModel): React.ReactNode | null;
 
   /**
-   * Custom style for the card container.
+   * Style of the card container.
    */
   cardContainerStyle?: StyleProp<ViewStyle>;
 
   /**
-   * Custom style for the card title text.
+   * Style of the card title.
    */
   cardTitleTextStyle?: StyleProp<TextStyle>;
 
   /**
-   * Custom style for the card subtitle text.
+   * Style of the card subtitle.
    */
   cardSubtitleTextStyle?: StyleProp<TextStyle>;
 
   /**
-   * Custom style for the card content text.
+   * Style of the card content text.
    */
   cardContentTextStyle?: StyleProp<TextStyle>;
 };
 
-type Props = CardExternalProps &
-  KanbanContext & {
-    model: CardModel;
-    hidden: boolean;
-  };
+type Props = CardExternalProps & {
+  model: CardModel;
+  hidden: boolean;
+};
 
 class Card extends React.PureComponent<Props> {
   onPress = () => {
@@ -78,7 +74,7 @@ class Card extends React.PureComponent<Props> {
 
     return (
       <View
-        style={[styles.container, cardContainerStyle, hidden && { opacity: 0 }]}
+        style={[styles.container, cardContainerStyle, hidden && styles.hidden]}
       >
         <TouchableOpacity onPress={this.onPress}>
           {renderCardContent && renderCardContent(model)}
@@ -87,16 +83,14 @@ class Card extends React.PureComponent<Props> {
             <React.Fragment>
               <View style={styles.cardHeaderContainer}>
                 <View style={styles.cardTitleContainer}>
-                  <Text style={[cardTitleTextStyle, styles.cardTitleText]}>
+                  <Text style={[styles.cardTitleText, cardTitleTextStyle]}>
                     {model.title}
                   </Text>
                 </View>
-                <Text style={[cardSubtitleTextStyle, styles.cardSubtitleText]}>
-                  {model.subtitle}
-                </Text>
+                <Text style={cardSubtitleTextStyle}>{model.subtitle}</Text>
               </View>
               <View style={styles.cardContentContainer}>
-                <Text style={[cardContentTextStyle, styles.cardContentText]}>
+                <Text style={[styles.cardContentText, cardContentTextStyle]}>
                   {model.contato}
                 </Text>
               </View>
@@ -108,7 +102,7 @@ class Card extends React.PureComponent<Props> {
   }
 }
 
-export default withKanbanContext(Card);
+export default Card;
 
 const styles = StyleSheet.create({
   container: {
@@ -119,6 +113,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     marginBottom: 16,
   },
+  hidden: {
+    opacity: 0,
+  },
   cardHeaderContainer: {
     marginBottom: 16,
   },
@@ -128,7 +125,6 @@ const styles = StyleSheet.create({
   cardTitleText: {
     fontWeight: "bold",
   },
-  cardSubtitleText: {},
   cardContentContainer: {
     marginBottom: 16,
   },

@@ -13,8 +13,6 @@ import { Dot } from "./dot.component";
 import { KanbanContext } from "../kanban-context.provider";
 import { ColumnModel } from "../../models/column-model";
 
-// const INITIAL_ACTIVE_ITEM = 0;
-
 type Props = KanbanContext & {
   data: ColumnModel[];
   itemWidth: number;
@@ -36,6 +34,7 @@ type State = {
 
 export class ColumnSnapContainer extends React.PureComponent<Props, State> {
   carouselRef: RefObject<ScrollView | null> = React.createRef<ScrollView>();
+  mountTimeout: ReturnType<typeof setTimeout> | undefined;
 
   constructor(props: Props) {
     super(props);
@@ -46,10 +45,19 @@ export class ColumnSnapContainer extends React.PureComponent<Props, State> {
     };
   }
 
-  componentDidMount(): void {
-    setTimeout(() => {
+  /** Distance between the start of two consecutive columns. */
+  get snapInterval() {
+    return this.props.itemWidth + COLUMN_MARGIN;
+  }
+
+  componentDidMount() {
+    this.mountTimeout = setTimeout(() => {
       this.scrollToItem(this.props.initialColumnIndex);
     }, 100);
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this.mountTimeout);
   }
 
   componentDidUpdate(prevProps: Props) {
@@ -62,60 +70,40 @@ export class ColumnSnapContainer extends React.PureComponent<Props, State> {
     }
   }
 
-  onScrollEndDrag = (index: number) => {
-    const { onScrollEndDrag } = this.props;
-    onScrollEndDrag && onScrollEndDrag(index);
-  };
-
   onMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     this.onScrollEnd(event.nativeEvent.contentOffset.x);
   };
 
   onScrollEnd = (offsetX: number) => {
-    const { itemWidth } = this.props;
-
-    const activeItemIndex = Math.round(offsetX / itemWidth);
+    const activeItemIndex = Math.round(offsetX / this.snapInterval);
     this.setState({
       oneColumnActiveItemIndex: activeItemIndex,
       scrollOffsetX: offsetX,
     });
 
-    this.onScrollEndDrag(activeItemIndex);
+    this.props.onScrollEndDrag(activeItemIndex);
   };
 
   snapToPrev = () => {
-    const { itemWidth } = this.props;
     const { scrollOffsetX } = this.state;
 
     if (scrollOffsetX <= 0) {
       return;
     }
 
-    const prevOffset = Math.max(0, scrollOffsetX - itemWidth - COLUMN_MARGIN);
-    this.scrollToOffset(prevOffset);
+    this.scrollToOffset(Math.max(0, scrollOffsetX - this.snapInterval));
   };
 
   snapToNext = () => {
-    const { data, itemWidth } = this.props;
-    const { scrollOffsetX } = this.state;
+    const maxScrollOffsetX = (this.props.data.length - 1) * this.snapInterval;
 
-    const maxScrollOffsetX = (data.length - 1) * (itemWidth + COLUMN_MARGIN);
-    const nextOffset = Math.min(
-      maxScrollOffsetX,
-      scrollOffsetX + itemWidth + COLUMN_MARGIN
+    this.scrollToOffset(
+      Math.min(maxScrollOffsetX, this.state.scrollOffsetX + this.snapInterval)
     );
-
-    this.scrollToOffset(nextOffset);
   };
 
   scrollToItem(index: number) {
-    const { itemWidth } = this.props;
-    const offsetX = index * itemWidth;
-    this.carouselRef.current?.scrollTo({ x: offsetX, y: 0, animated: true });
-
-    if (Platform.OS === "android") {
-      this.onScrollEnd(offsetX); // BUG on Android: onMomentumScrollEnd won't be invoked if scrolled programmatically
-    }
+    this.scrollToOffset(index * this.snapInterval);
   }
 
   scrollToOffset(offsetX: number) {
@@ -123,7 +111,8 @@ export class ColumnSnapContainer extends React.PureComponent<Props, State> {
     this.carouselRef.current?.scrollTo({ x: offsetX, y: 0, animated: true });
 
     if (Platform.OS === "android") {
-      this.onScrollEnd(offsetX); // BUG on Android: onMomentumScrollEnd won't be invoked if scrolled programmatically
+      // Android does not fire onMomentumScrollEnd for programmatic scrolls.
+      this.onScrollEnd(offsetX);
     }
   }
 
@@ -154,7 +143,7 @@ export class ColumnSnapContainer extends React.PureComponent<Props, State> {
           ]}
           horizontal={true}
           scrollEventThrottle={16}
-          snapToInterval={this.props.itemWidth + COLUMN_MARGIN}
+          snapToInterval={this.snapInterval}
           onMomentumScrollEnd={this.onMomentumScrollEnd}
         >
           {data.map((item, index) => (

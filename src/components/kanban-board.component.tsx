@@ -1,13 +1,5 @@
-/* eslint-disable react-native/no-inline-styles */
 import React, { RefObject } from "react";
-import {
-  Animated,
-  StyleSheet,
-  View,
-  LayoutChangeEvent,
-  StyleProp,
-  ViewStyle,
-} from "react-native";
+import { Animated, StyleSheet, View, StyleProp, ViewStyle } from "react-native";
 import {
   GestureEvent,
   HandlerStateChangeEvent,
@@ -15,43 +7,38 @@ import {
   LongPressGestureHandlerEventPayload,
   State as rnState,
 } from "react-native-gesture-handler";
-import ReactTimeout, { ReactTimeoutProps } from "react-timeout";
+import { RFValue } from "react-native-responsive-fontsize";
 
 import { CardModel } from "../models/card-model";
 import { ColumnModel } from "../models/column-model";
-import WrappedColumnsSnapContainer, {
-  ColumnSnapContainer,
-} from "./columns/columns-carousel-container.component";
 import { BoardState } from "../models/board-state";
 import { BoardTools } from "../utils/board-tools";
 import { logError } from "../utils/logger";
+import ColumnsSnapContainer, {
+  ColumnSnapContainer,
+} from "./columns/columns-carousel-container.component";
 import Card, { CardExternalProps } from "./cards/card.component";
-import WrappedColumn, {
-  Column,
-  ColumnExternalProps,
-} from "./columns/column.component";
+import Column, { ColumnExternalProps } from "./columns/column.component";
 import { KanbanContext, withKanbanContext } from "./kanban-context.provider";
-import { moveElementToNewIndex } from "../utils/array-tools";
-import { RFValue } from "react-native-responsive-fontsize";
 
 export type KanbanBoardProps = CardExternalProps &
   ColumnExternalProps & {
     /**
-     * An array of column models representing the columns in the Kanban board.
+     * Columns of the board.
      */
     columns: ColumnModel[];
 
     /**
-     * An array of card models representing the cards in the Kanban board.
+     * Cards of the board.
      */
     cards: CardModel[];
 
     /**
-     * Callback function invoked when a card is dragged and dropped onto another column.
-     * @param {ColumnModel} srcColumn - The source column from which the card is dragged.
-     * @param {ColumnModel} destColumn - The destination column onto which the card is dropped.
-     * @param {CardModel} item - The card model that was dragged and dropped.
-     * @param {number} targetIdx - The index at which the card was dropped within the destination column.
+     * Called when a card is dropped.
+     * @param {ColumnModel} srcColumn - Column the card was dragged from.
+     * @param {ColumnModel} destColumn - Column the card was dropped on.
+     * @param {CardModel} item - The dropped card.
+     * @param {number} targetIdx - Index of the card in the destination column.
      */
     onDragEnd: (
       srcColumn: ColumnModel,
@@ -61,22 +48,26 @@ export type KanbanBoardProps = CardExternalProps &
     ) => void;
 
     /**
-     * Style of the kanban container.
+     * Style of the board container.
      */
     style: StyleProp<ViewStyle>;
 
     /**
-     * column to Scroll.
+     * Column shown when the board mounts or refreshes.
      */
     initialColumnIndex: number;
+
+    /**
+     * Called with the new index when the user swipes between columns.
+     */
     setInitialColumnIndex: React.Dispatch<React.SetStateAction<number>>;
   };
 
-type Props = ReactTimeoutProps & KanbanContext & KanbanBoardProps;
+type Props = KanbanContext & KanbanBoardProps;
 
 type State = {
   boardState: BoardState;
-  boardPositionY: number;
+  columns: ColumnModel[];
   pan: Animated.ValueXY;
   startingX: number;
   startingY: number;
@@ -87,15 +78,27 @@ type State = {
   draggedItemHeight: number;
 };
 
+const NO_CARDS: CardModel[] = [];
+const SNAP_DELAY_MS = 500;
+const COLUMN_SCROLL_THROTTLE_MS = 50;
+
+/** Position of the dragged card relative to the point where the drag started. */
+function dragOffset(dx: number, dy: number, width: number, height: number) {
+  return {
+    x: dx - width / 2 + RFValue(30),
+    y: dy - height / 2 - RFValue(120),
+  };
+}
+
 class KanbanBoard extends React.PureComponent<Props, State> {
-  dragX: number = 0;
-  dragY: number = 0;
   carouselRef: RefObject<ColumnSnapContainer | null> =
     React.createRef<ColumnSnapContainer>();
-  columnListViewsMap: Map<string, Column | null> = new Map<
-    string,
-    Column | null
-  >();
+  columnListViewsMap = new Map<string, Column>();
+  scrollTimeout: ReturnType<typeof setTimeout> | undefined;
+  snapTimeout: ReturnType<typeof setTimeout> | undefined;
+  cardRenderer:
+    | { deps: unknown[]; render: (item: CardModel) => React.ReactNode }
+    | undefined;
 
   constructor(props: Props) {
     super(props);
@@ -105,7 +108,7 @@ class KanbanBoard extends React.PureComponent<Props, State> {
         columnCardsMap: new Map(),
         columnsMap: new Map(),
       },
-      boardPositionY: 0,
+      columns: [],
       pan: new Animated.ValueXY(),
       startingX: 0,
       startingY: 0,
@@ -129,48 +132,33 @@ class KanbanBoard extends React.PureComponent<Props, State> {
     }
   }
 
-  refreshBoard(columns?: ColumnModel[], cards?: CardModel[]) {
-    const { boardState } = this.state;
+  componentWillUnmount() {
+    clearTimeout(this.scrollTimeout);
+    clearTimeout(this.snapTimeout);
+  }
 
-    var columnsMap = new Map<string, ColumnModel>(boardState.columnsMap);
-    var columnCardsMap = new Map<string, CardModel[]>(
-      boardState.columnCardsMap
-    );
+  refreshBoard(columns: ColumnModel[], cards: CardModel[]) {
+    const columnsMap = new Map<string, ColumnModel>();
+    const columnCardsMap = new Map<string, CardModel[]>();
 
-    if (columns) {
-      columnsMap = new Map<string, ColumnModel>();
-      columns.forEach((value) => {
-        columnsMap.set(value.id, value);
-      });
-    }
+    columns.forEach((column) => {
+      columnsMap.set(column.id, column);
+      columnCardsMap.set(column.id, []);
+    });
 
-    if (cards) {
-      columnCardsMap = new Map<string, CardModel[]>();
-
-      cards.forEach((value) => {
-        if (!columnsMap.has(value.columnId)) {
-          return;
-        }
-        if (!columnCardsMap.get(value.columnId)) {
-          columnCardsMap.set(value.columnId, []);
-        }
-        columnCardsMap.get(value.columnId)!.push(value);
-      });
-    }
-
-    columnsMap.forEach((column) => {
-      if (!columnCardsMap.get(column.id)) {
-        columnCardsMap.set(column.id, []);
-      }
+    cards.forEach((card) => {
+      columnCardsMap.get(card.columnId)?.push(card);
     });
 
     this.setState({
-      boardState: {
-        columnsMap: columnsMap,
-        columnCardsMap: columnCardsMap,
-      },
+      boardState: { columnsMap, columnCardsMap },
+      columns: Array.from(columnsMap.values()),
     });
   }
+
+  measureBoard = (column?: ColumnModel) => {
+    BoardTools.validateAndMeasureBoard(this.state.boardState, column);
+  };
 
   onHandlerStateChange = (
     event: HandlerStateChangeEvent<LongPressGestureHandlerEventPayload>
@@ -184,75 +172,56 @@ class KanbanBoard extends React.PureComponent<Props, State> {
     }
   };
 
-  scrollTimeout: ReactTimeout.Timer | undefined = undefined;
-  scrollColumn(column: ColumnModel, anOffset: number) {
-    const { movingMode } = this.state;
-
-    if (this.scrollTimeout || !movingMode) {
+  scrollColumn(column: ColumnModel, direction: number) {
+    if (this.scrollTimeout || !this.state.movingMode) {
       return;
     }
 
-    const scrollOffset = column.scrollOffset + 40 * anOffset;
+    const scrollOffset = column.scrollOffset + 40 * direction;
     column.setScrollOffset(scrollOffset);
-    const columnComponent = this.columnListViewsMap.get(column.id);
-    columnComponent?.scrollToOffset(scrollOffset);
+    this.columnListViewsMap.get(column.id)?.scrollToOffset(scrollOffset);
 
-    if (this.props.setTimeout) {
-      this.scrollTimeout = this.props.setTimeout(() => {
-        this.scrollTimeout = undefined;
-      }, 50);
-    }
+    this.scrollTimeout = setTimeout(() => {
+      this.scrollTimeout = undefined;
+    }, COLUMN_SCROLL_THROTTLE_MS);
   }
 
   onDragStart(
     event: HandlerStateChangeEvent<LongPressGestureHandlerEventPayload>
   ) {
-    const { boardState, movingMode } = this.state;
+    const { boardState, movingMode, pan } = this.state;
+    const { absoluteX, absoluteY } = event.nativeEvent;
 
     if (movingMode) {
       return;
     }
 
-    const column = BoardTools.findColumn(
-      boardState,
-      event.nativeEvent.absoluteX
-    );
-
+    const column = BoardTools.findColumn(boardState, absoluteX);
     if (!column) {
       return;
     }
 
-    const item = BoardTools.findCardInColumn(
-      column,
-      this.state.boardState,
-      event.nativeEvent.absoluteY
-    );
-
+    const item = BoardTools.findCardInColumn(column, boardState, absoluteY);
     if (!item || !item.dimensions || !item.columnId) {
       return;
     }
 
-    const draggedItemWidth = item.dimensions.width;
-    const draggedItemHeight = item.dimensions.height;
+    const { width, height } = item.dimensions;
+    pan.setValue(dragOffset(0, 0, width, height));
 
-    this.state.pan.setValue({
-      x: this.state.startingX - draggedItemWidth / 2 + RFValue(30),
-      y: this.state.startingY - draggedItemHeight / 2 - RFValue(120),
-    });
-
-    item.hide(); // hide this item so we can display the 'dragged' item over it
+    // The original card stays in place, hidden, while a copy follows the finger.
+    item.hide();
     this.setState({
       movingMode: true,
       draggedItem: item,
       srcColumnId: item.columnId,
-      startingX: event.nativeEvent.absoluteX,
-      startingY: event.nativeEvent.absoluteY,
-      draggedItemWidth: draggedItemWidth,
-      draggedItemHeight: draggedItemHeight,
+      startingX: absoluteX,
+      startingY: absoluteY,
+      draggedItemWidth: width,
+      draggedItemHeight: height,
     });
   }
 
-  snapTimeout: NodeJS.Timeout | undefined = undefined;
   onGestureEvent = (
     event: GestureEvent<LongPressGestureHandlerEventPayload>
   ) => {
@@ -262,6 +231,8 @@ class KanbanBoard extends React.PureComponent<Props, State> {
         boardState,
         draggedItem,
         movingMode,
+        startingX,
+        startingY,
         draggedItemWidth,
         draggedItemHeight,
       } = this.state;
@@ -270,121 +241,109 @@ class KanbanBoard extends React.PureComponent<Props, State> {
         return;
       }
 
-      this.dragX = event.nativeEvent.absoluteX;
-      this.dragY = event.nativeEvent.absoluteY;
+      const { absoluteX: dragX, absoluteY: dragY } = event.nativeEvent;
 
-      //move dragged item
-      this.state.pan.setValue({
-        x:
-          this.dragX -
-          this.state.startingX -
-          draggedItemWidth / 2 +
-          RFValue(30),
-        y:
-          this.dragY -
-          this.state.startingY -
-          draggedItemHeight / 2 -
-          RFValue(120),
-      });
+      this.state.pan.setValue(
+        dragOffset(
+          dragX - startingX,
+          dragY - startingY,
+          draggedItemWidth,
+          draggedItemHeight
+        )
+      );
 
-      const snapMargin = RFValue(50);
-      const snapAfterTimeout = 500;
+      this.handleEdgeSnap(dragX, deviceWidth);
 
-      let shouldSnapPrevOrScrollLeft = this.dragX < snapMargin;
-      let shouldSnapNextOrScrollRight = this.dragX > deviceWidth - snapMargin;
-
-      if (
-        !shouldSnapPrevOrScrollLeft &&
-        !shouldSnapNextOrScrollRight &&
-        this.snapTimeout
-      ) {
-        clearTimeout(this.snapTimeout);
-        this.snapTimeout = undefined;
+      const targetColumn = BoardTools.findColumn(boardState, dragX);
+      if (!targetColumn) {
+        return;
       }
 
-      if (!this.snapTimeout && shouldSnapPrevOrScrollLeft) {
-        this.snapTimeout = setTimeout(() => {
-          this.carouselRef.current?.snapToPrev();
-          this.snapTimeout = undefined;
-        }, snapAfterTimeout);
-      } else if (!this.snapTimeout && shouldSnapNextOrScrollRight) {
-        this.snapTimeout = setTimeout(() => {
-          this.carouselRef.current?.snapToNext();
-          this.snapTimeout = undefined;
-        }, snapAfterTimeout);
-      }
+      this.moveCard(draggedItem, targetColumn);
 
-      const targetColumn = BoardTools.findColumn(boardState, this.dragX);
-      if (targetColumn) {
-        //IF NEED MOVE Y ADD this.dragY to the function
-        this.moveCard(draggedItem!, this.dragX, targetColumn);
-        const scrollResult = BoardTools.getScrollingDirection(
-          targetColumn,
-          this.dragY
-        );
-
-        if (scrollResult && scrollResult.scrolling) {
-          this.scrollColumn(targetColumn, scrollResult.offset);
-        }
+      const scrollResult = BoardTools.getScrollingDirection(
+        targetColumn,
+        dragY
+      );
+      if (scrollResult?.scrolling) {
+        this.scrollColumn(targetColumn, scrollResult.offset);
       }
     } catch (error) {
-      logError("onGestureEvent: " + error);
+      logError("onGestureEvent", error);
     }
   };
 
-  onDragEnd() {
-    this.setState({ movingMode: false });
+  /** Snaps to the previous/next column while a card is held near the screen edge. */
+  handleEdgeSnap(dragX: number, deviceWidth: number) {
+    const snapMargin = RFValue(50);
+    const nearLeftEdge = dragX < snapMargin;
+    const nearRightEdge = dragX > deviceWidth - snapMargin;
 
-    const { draggedItem, srcColumnId } = this.state;
-    const { onDragEnd } = this.props;
+    if (!nearLeftEdge && !nearRightEdge) {
+      clearTimeout(this.snapTimeout);
+      this.snapTimeout = undefined;
+      return;
+    }
+
+    if (this.snapTimeout) {
+      return;
+    }
+
+    this.snapTimeout = setTimeout(() => {
+      if (nearLeftEdge) {
+        this.carouselRef.current?.snapToPrev();
+      } else {
+        this.carouselRef.current?.snapToNext();
+      }
+      this.snapTimeout = undefined;
+    }, SNAP_DELAY_MS);
+  }
+
+  onDragEnd() {
+    const { draggedItem, srcColumnId, boardState } = this.state;
+
+    clearTimeout(this.snapTimeout);
+    this.snapTimeout = undefined;
 
     if (!draggedItem) {
+      this.setState({ movingMode: false });
       return;
     }
 
     try {
       draggedItem.show();
 
-      const destColumnId = draggedItem.columnId;
-      this.setState({ startingX: 0, startingY: 0 });
+      const srcColumn = boardState.columnsMap.get(srcColumnId!)!;
+      const destColumn = boardState.columnsMap.get(draggedItem.columnId)!;
+      const targetCardIndex =
+        boardState.columnCardsMap.get(destColumn.id)?.indexOf(draggedItem) ?? 0;
 
-      var srcColumn = this.state.boardState.columnsMap.get(srcColumnId!)!;
-      var destColumn = this.state.boardState.columnsMap.get(destColumnId)!;
-
-      var targetCards = this.state.boardState.columnCardsMap.get(destColumn.id);
-      var targetCardIndex = targetCards?.indexOf(draggedItem) ?? 0;
-
-      if (onDragEnd) {
-        onDragEnd(srcColumn, destColumn, draggedItem!, targetCardIndex);
-      }
-
-      this.setState({
-        draggedItem: undefined,
-      });
-
-      requestAnimationFrame(() => {
-        BoardTools.validateAndMeasureBoard(this.state.boardState);
-      });
+      this.props.onDragEnd(srcColumn, destColumn, draggedItem, targetCardIndex);
     } catch (error) {
-      logError("onDragEnd: " + error);
+      logError("onDragEnd", error);
     }
+
+    this.setState({
+      movingMode: false,
+      draggedItem: undefined,
+      startingX: 0,
+      startingY: 0,
+    });
+
+    requestAnimationFrame(() => this.measureBoard());
   }
 
-  moveCard(draggedItem: CardModel, _x: number, targetColumn: ColumnModel) {
+  moveCard(draggedItem: CardModel, targetColumn: ColumnModel) {
     try {
-      const columns = this.state.boardState.columnsMap;
-      const fromColumn = columns.get(draggedItem.columnId);
+      const fromColumn = this.state.boardState.columnsMap.get(
+        draggedItem.columnId
+      );
 
-      if (!targetColumn || !fromColumn) {
-        return;
-      }
-
-      if (targetColumn.id !== fromColumn.id) {
+      if (fromColumn && targetColumn.id !== fromColumn.id) {
         this.moveToOtherColumn(draggedItem, fromColumn, targetColumn);
-        return;
       }
     } catch (error) {
-      logError("board actions error:  " + error);
+      logError("moveCard", error);
     }
   }
 
@@ -393,81 +352,30 @@ class KanbanBoard extends React.PureComponent<Props, State> {
     fromColumn: ColumnModel,
     toColumn: ColumnModel
   ) {
-    var newColumnsMap = new Map<string, ColumnModel>(
-      this.state.boardState.columnsMap
+    const { boardState } = this.state;
+    const columnCardsMap = new Map(boardState.columnCardsMap);
+
+    columnCardsMap.set(
+      fromColumn.id,
+      (columnCardsMap.get(fromColumn.id) ?? []).filter((x) => x.id !== item.id)
     );
-    var newColumnCardsMap = new Map<string, CardModel[]>(
-      this.state.boardState.columnCardsMap
-    );
+    columnCardsMap.set(toColumn.id, [
+      item,
+      ...(columnCardsMap.get(toColumn.id) ?? []),
+    ]);
 
-    var itemsFromColumn = newColumnCardsMap.get(fromColumn.id);
-    var itemsToColumn = newColumnCardsMap.get(toColumn.id);
-
-    itemsFromColumn = itemsFromColumn!.filter((x) => x.id !== item.id);
-
-    itemsToColumn!.unshift(item);
     item.columnId = toColumn.id;
     item.invalidate();
 
-    newColumnCardsMap.set(fromColumn.id, itemsFromColumn);
-    newColumnCardsMap.set(toColumn.id, itemsToColumn!);
+    this.setState({ boardState: { ...boardState, columnCardsMap } });
 
-    this.setState({
-      boardState: {
-        columnsMap: newColumnsMap,
-        columnCardsMap: newColumnCardsMap,
-      },
-    });
-
-    requestAnimationFrame(() => {
-      BoardTools.validateAndMeasureBoard(this.state.boardState);
-    });
-  }
-
-  moveCardToPosition(
-    draggedItem: CardModel,
-    itemAtPosition: CardModel,
-    column: ColumnModel
-  ) {
-    var newColumnsMap = new Map<string, ColumnModel>(
-      this.state.boardState.columnsMap
-    );
-    var newColumnCardsMap = new Map<string, CardModel[]>(
-      this.state.boardState.columnCardsMap
-    );
-    var cardsForCurrentColumn = newColumnCardsMap.get(column.id)!;
-
-    const itemAtPositionIndex = cardsForCurrentColumn.findIndex(
-      (item) => item.id === itemAtPosition.id
-    );
-    cardsForCurrentColumn = moveElementToNewIndex(
-      cardsForCurrentColumn,
-      draggedItem,
-      itemAtPositionIndex
-    );
-    cardsForCurrentColumn.forEach((item) => {
-      item.invalidate();
-    });
-
-    newColumnCardsMap.set(column.id, cardsForCurrentColumn);
-
-    this.setState({
-      boardState: {
-        columnsMap: newColumnsMap,
-        columnCardsMap: newColumnCardsMap,
-      },
-    });
-
-    requestAnimationFrame(() => {
-      BoardTools.validateAndMeasureBoard(this.state.boardState);
-    });
+    requestAnimationFrame(() => this.measureBoard());
   }
 
   cardPressed = (card: CardModel) => {
     const { onCardPress } = this.props;
-    const { movingMode } = this.state;
 
-    if (movingMode || !onCardPress) {
+    if (this.state.movingMode || !onCardPress) {
       return;
     }
 
@@ -475,53 +383,17 @@ class KanbanBoard extends React.PureComponent<Props, State> {
   };
 
   onScrollEnd = (index: number) => {
-    BoardTools.validateAndMeasureBoard(this.state.boardState);
-
+    this.measureBoard();
     this.props.setInitialColumnIndex(index);
   };
 
-  setBoardPositionY = (e: LayoutChangeEvent) => {
-    this.setState({ boardPositionY: e.nativeEvent.layout.y });
+  setColumnRef = (columnId: string, ref: Column | null) => {
+    if (ref) {
+      this.columnListViewsMap.set(columnId, ref);
+    }
   };
 
-  renderDragCard() {
-    const { cardWidth } = this.props;
-    const { draggedItem, movingMode, pan, startingX, startingY } = this.state;
-    const {
-      renderCardContent,
-      cardContainerStyle,
-      cardTitleTextStyle,
-      cardSubtitleTextStyle,
-      cardContentTextStyle,
-    } = this.props;
-    if (!draggedItem || !movingMode) {
-      return;
-    }
-
-    return (
-      <Animated.View
-        style={{
-          position: "absolute",
-          left: startingX,
-          top: startingY,
-          width: cardWidth - 16,
-          transform: [{ translateX: pan.x }, { translateY: pan.y }],
-        }}
-      >
-        <Card
-          model={draggedItem!}
-          hidden={false}
-          renderCardContent={renderCardContent}
-          cardContainerStyle={cardContainerStyle}
-          cardTitleTextStyle={cardTitleTextStyle}
-          cardSubtitleTextStyle={cardSubtitleTextStyle}
-          cardContentTextStyle={cardContentTextStyle}
-        />
-      </Animated.View>
-    );
-  }
-
-  renderCard = (item: CardModel) => {
+  renderCard = (item: CardModel, hidden: boolean = item.isHidden) => {
     const {
       renderCardContent,
       cardContainerStyle,
@@ -532,9 +404,8 @@ class KanbanBoard extends React.PureComponent<Props, State> {
 
     return (
       <Card
-        key={item.id}
         model={item}
-        hidden={item.isHidden}
+        hidden={hidden}
         onCardPress={this.cardPressed}
         renderCardContent={renderCardContent}
         cardContainerStyle={cardContainerStyle}
@@ -545,24 +416,71 @@ class KanbanBoard extends React.PureComponent<Props, State> {
     );
   };
 
-  renderColumn = (
-    columnModel: ColumnModel,
-    singleDataColumnAvailable: boolean
-  ) => {
+  /** Card renderer that only changes when a card-related prop changes, so columns can skip re-renders. */
+  getCardRenderer() {
+    const {
+      renderCardContent,
+      cardContainerStyle,
+      cardTitleTextStyle,
+      cardSubtitleTextStyle,
+      cardContentTextStyle,
+    } = this.props;
+    const deps = [
+      renderCardContent,
+      cardContainerStyle,
+      cardTitleTextStyle,
+      cardSubtitleTextStyle,
+      cardContentTextStyle,
+    ];
+
+    const cached = this.cardRenderer;
+    if (!cached || deps.some((dep, i) => dep !== cached.deps[i])) {
+      this.cardRenderer = { deps, render: (item) => this.renderCard(item) };
+    }
+
+    return this.cardRenderer!.render;
+  }
+
+  renderDragCard() {
+    const { cardWidth } = this.props;
+    const { draggedItem, movingMode, pan, startingX, startingY } = this.state;
+
+    if (!draggedItem || !movingMode) {
+      return null;
+    }
+
+    return (
+      <Animated.View
+        style={[
+          styles.dragCard,
+          {
+            left: startingX,
+            top: startingY,
+            width: cardWidth - 16,
+            transform: [{ translateX: pan.x }, { translateY: pan.y }],
+          },
+        ]}
+      >
+        {this.renderCard(draggedItem, false)}
+      </Animated.View>
+    );
+  }
+
+  renderColumn = (column: ColumnModel, singleDataColumnAvailable: boolean) => {
     const { renderCustomHeader, renderEmptyColumn } = this.props;
     const { movingMode, boardState } = this.state;
 
     return (
-      <WrappedColumn
+      <Column
         ref={(ref) => {
-          if (!ref) return undefined;
-          this.columnListViewsMap.set(columnModel.id, ref);
+          this.setColumnRef(column.id, ref);
         }}
-        key={columnModel.id}
-        boardState={boardState}
-        column={columnModel}
+        key={column.id}
+        column={column}
+        items={boardState.columnCardsMap.get(column.id) ?? NO_CARDS}
+        onMeasure={this.measureBoard}
         renderCustomHeader={renderCustomHeader}
-        renderCardItem={this.renderCard}
+        renderCardItem={this.getCardRenderer()}
         movingMode={movingMode}
         singleDataColumnAvailable={singleDataColumnAvailable}
         renderEmptyColumn={renderEmptyColumn}
@@ -578,9 +496,7 @@ class KanbanBoard extends React.PureComponent<Props, State> {
 
   render() {
     const { deviceWidth, cardWidth, style } = this.props;
-    const { boardState, movingMode } = this.state;
-
-    const columns = Array.from(boardState.columnsMap.values());
+    const { columns, movingMode } = this.state;
 
     return (
       <View style={[styles.boardContainer, style]}>
@@ -589,8 +505,8 @@ class KanbanBoard extends React.PureComponent<Props, State> {
           onGestureEvent={this.onGestureEvent}
           onHandlerStateChange={this.onHandlerStateChange}
         >
-          <View style={styles.boardContainer} onLayout={this.setBoardPositionY}>
-            <WrappedColumnsSnapContainer
+          <View style={styles.boardContainer}>
+            <ColumnsSnapContainer
               ref={this.carouselRef}
               data={columns}
               onScrollEndDrag={this.onScrollEnd}
@@ -620,9 +536,12 @@ const styles = StyleSheet.create({
   boardContainer: {
     flex: 1,
   },
+  dragCard: {
+    position: "absolute",
+  },
 });
 
-const myContext = ReactTimeout(
-  withKanbanContext(KanbanBoard) as any
-) as unknown as React.FC<KanbanBoardProps>;
-export default myContext;
+const WrappedKanbanBoard: React.ComponentType<KanbanBoardProps> =
+  withKanbanContext<KanbanBoardProps>(KanbanBoard);
+
+export default WrappedKanbanBoard;

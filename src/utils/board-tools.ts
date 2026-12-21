@@ -10,7 +10,7 @@ export class BoardTools {
     boardState: BoardState,
     column: ColumnModel | undefined = undefined
   ) {
-    let columns = column
+    const columns = column
       ? [column]
       : Array.from(boardState.columnsMap.values());
 
@@ -61,19 +61,12 @@ export class BoardTools {
     boardState: BoardState,
     x: number
   ): ColumnModel | undefined {
-    let visibleColumns = this.getVisibleColumns(boardState);
-    let column = visibleColumns.filter(
+    return this.getVisibleColumns(boardState).find(
       (col) =>
         col.dimensions &&
         x >= col.dimensions.x &&
         x <= col.dimensions.x + col.dimensions.width
     );
-
-    if (column.length > 0) {
-      return column[0];
-    }
-
-    return undefined;
   }
 
   static findCardInColumn(
@@ -86,8 +79,8 @@ export class BoardTools {
       return undefined;
     }
 
-    let dimensions = visibleItems[0]!.dimensions!; //just get height of first dimension as 'template'
-    dimensions = { ...dimensions, y: y };
+    // The first card's size is used as the template for the hit test.
+    const dimensions = { ...visibleItems[0]!.dimensions!, y };
 
     return this.getCardAtPosition(visibleItems, y, dimensions);
   }
@@ -102,7 +95,6 @@ export class BoardTools {
     }
     let item = items.find((i) => this.isItemWithinY(y, dimensions, i));
 
-    //if Y higher than first item, then select 1 item
     const firstItem = items[0];
     if (
       !item &&
@@ -113,7 +105,6 @@ export class BoardTools {
       item = firstItem;
     }
 
-    //if Y lower than last item, then select last item
     const lastItem = items[items.length - 1];
     if (
       !item &&
@@ -160,13 +151,8 @@ export class BoardTools {
     column: ColumnModel,
     boardState: BoardState
   ): CardModel[] {
-    var cards = boardState.columnCardsMap.get(column.id);
-    if (!cards) {
-      return [];
-    }
-
-    const visibleCards = cards.filter((x) => x.isRenderedAndVisible);
-    return visibleCards;
+    const cards = boardState.columnCardsMap.get(column.id) ?? [];
+    return cards.filter((x) => x.isRenderedAndVisible);
   }
 
   static getVisibleColumns(boardState: BoardState): ColumnModel[] {

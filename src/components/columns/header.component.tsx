@@ -1,8 +1,9 @@
-/* eslint-disable react-native/no-inline-styles */
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Badge } from "./badge.component";
 import { ColumnModel } from "../../models/column-model";
+
+const DEFAULT_COLOR = "#FF9500";
 
 type Props = {
   column: ColumnModel;
@@ -16,19 +17,15 @@ export default class ColumnHeader extends React.PureComponent<Props> {
       <View style={styles.container}>
         <View style={styles.columnHeaderContainer}>
           <View
-            style={{
-              width: 19,
-              height: 19,
-              borderRadius: 19,
-              backgroundColor: column.color ?? "#FF9500",
-            }}
+            style={[
+              styles.colorDot,
+              { backgroundColor: column.color ?? DEFAULT_COLOR },
+            ]}
           />
           <Text style={styles.columnHeaderTitle}>{column.title}</Text>
         </View>
 
-        <View>
-          <Badge value={noOfItems} />
-        </View>
+        <Badge value={noOfItems} />
       </View>
     );
   }
@@ -45,6 +42,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
+  },
+  colorDot: {
+    width: 19,
+    height: 19,
+    borderRadius: 19,
   },
   columnHeaderTitle: {
     fontSize: 16,

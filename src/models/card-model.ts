@@ -52,13 +52,13 @@ export class CardModel {
    * @param {string} columnId - The ID of the column the card belongs to.
    * @param {string} columnName - The name of the column the card belongs to.
    * @param {string} title - The title of the card.
-   * @param {string} contato - The subtitle of the card.
-   * @param {string} placa - The subtitle of the card.
-   * @param {string} anoModelo - The subtitle of the card.
-   * @param {string} modelo - The subtitle of the card.
+   * @param {string} contato - Customer contact.
+   * @param {string} placa - Vehicle plate.
+   * @param {string} anoModelo - Vehicle model year.
+   * @param {string} modelo - Vehicle model.
    * @param {string} subtitle - The subtitle of the card.
-   * @param {string} data - The subtitle of the card.
-   * @param {string} status - The subtitle of the card.
+   * @param {string} data - Date of the card.
+   * @param {string} status - Status of the card.
    * @param {number} sortOrder - The sort order of the card within its column.
    */
   constructor(

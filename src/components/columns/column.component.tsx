@@ -1,35 +1,33 @@
-/* eslint-disable react-native/no-inline-styles */
 import React from "react";
 import {
   FlatList,
+  ListRenderItemInfo,
   NativeScrollEvent,
   NativeSyntheticEvent,
   StyleSheet,
   View,
+  ViewabilityConfig,
 } from "react-native";
+import { RFValue } from "react-native-responsive-fontsize";
 
 import EmptyColumn from "./empty-column.component";
+import ColumnHeader from "./header.component";
 import { ColumnModel } from "../../models/column-model";
 import { CardModel } from "../../models/card-model";
-import { BoardTools } from "../../utils/board-tools";
-import { BoardState } from "../../models/board-state";
 import { COLUMN_MARGIN } from "../../board-consts";
 import { KanbanContext } from "../kanban-context.provider";
-import ColumnHeader from "./header.component";
-import { RFValue } from "react-native-responsive-fontsize";
 
 export type ColumnExternalProps = {
   /**
-   * Function that renders the content for an empty column.
-   * @param {ColumnModel} item - The column model representing the empty column.
-   * @returns {React.ReactElement} - The JSX element representing the content for the empty column.
+   * Renders the content of an empty column.
+   * @param {ColumnModel} item - The empty column.
    */
   renderEmptyColumn?: (item: ColumnModel) => React.ReactElement;
 
   /**
-   * Function that renders a custom component for the header of each column.
-   * @param {ColumnModel} item - The column model with all column's props.
-   * @returns {React.ReactNode} - The JSX element representing the content for the custom header.
+   * Renders a custom header for each column.
+   * @param {ColumnModel} item - The column.
+   * @param {number} numOfCards - Number of cards in the column.
    */
   renderCustomHeader?: (
     item: ColumnModel,
@@ -39,23 +37,22 @@ export type ColumnExternalProps = {
 
 type Props = KanbanContext &
   ColumnExternalProps & {
-    boardState: BoardState;
     column: ColumnModel;
+    items: CardModel[];
+    onMeasure: (column?: ColumnModel) => void;
     renderCardItem: (item: CardModel) => React.ReactNode;
     movingMode: boolean;
     singleDataColumnAvailable: boolean;
   };
 
-type State = {};
+const VIEWABILITY_CONFIG: ViewabilityConfig = {
+  itemVisiblePercentThreshold: 1,
+  waitForInteraction: false,
+};
 
-export class Column extends React.PureComponent<Props, State> {
+export class Column extends React.PureComponent<Props> {
   scrollingDown: boolean = false;
-  flatList: React.RefObject<FlatList<CardModel> | null> =
-    React.createRef<FlatList<CardModel>>();
-  viewabilityConfig: any = {
-    itemVisiblePercentThreshold: 1,
-    waitForInteraction: false,
-  };
+  flatList = React.createRef<FlatList<CardModel>>();
 
   setRefColumn = (ref: View | null) => {
     this.props.column.setRef(ref);
@@ -66,18 +63,16 @@ export class Column extends React.PureComponent<Props, State> {
   };
 
   scrollToOffset = (offset: number) => {
-    this.flatList?.current?.scrollToOffset({ animated: true, offset });
+    this.flatList.current?.scrollToOffset({ animated: true, offset });
   };
 
   handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { column } = this.props;
-
     const liveOffset = event.nativeEvent.contentOffset.y;
-    this.scrollingDown = liveOffset > column.scrollOffset;
+    this.scrollingDown = liveOffset > this.props.column.scrollOffset;
   };
 
   endScrolling = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { column } = this.props;
+    const { column, onMeasure } = this.props;
 
     const currentOffset = event.nativeEvent.contentOffset.y;
     const scrollingDownEnded =
@@ -87,45 +82,33 @@ export class Column extends React.PureComponent<Props, State> {
 
     if (scrollingDownEnded || scrollingUpEnded) {
       column.setScrollOffset(currentOffset);
-      BoardTools.validateAndMeasureBoard(this.props.boardState);
+      onMeasure();
     }
   };
 
-  onScrollEndDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    this.endScrolling(event);
-  };
-
-  onMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    this.endScrolling(event);
-  };
-
   onContentSizeChange = (_: number, contentHeight: number) => {
-    const { column } = this.props;
-    column.setContentHeight(contentHeight);
+    this.props.column.setContentHeight(contentHeight);
   };
 
   handleChangeVisibleItems = () => {
-    const { column } = this.props;
-    BoardTools.validateAndMeasureBoard(this.props.boardState, column);
+    this.props.onMeasure(this.props.column);
   };
 
-  render = () => {
+  keyExtractor = (item: CardModel, index: number) =>
+    item.id ?? `item-index-${index}`;
+
+  render() {
     const {
       column,
+      items,
       renderCardItem,
       singleDataColumnAvailable,
       movingMode,
-      boardState,
       oneColumnWidth,
       columnWidth,
-
       renderCustomHeader,
       renderEmptyColumn,
     } = this.props;
-
-    const items = boardState.columnCardsMap.has(column.id)
-      ? boardState.columnCardsMap.get(column.id)!
-      : [];
 
     return (
       <View
@@ -133,10 +116,9 @@ export class Column extends React.PureComponent<Props, State> {
         onLayout={this.measureColumn}
         style={[
           styles.columnContainer,
-          {
-            width: singleDataColumnAvailable ? oneColumnWidth : columnWidth,
-            marginHorizontal: singleDataColumnAvailable ? 0 : COLUMN_MARGIN,
-          },
+          singleDataColumnAvailable
+            ? { width: oneColumnWidth, marginHorizontal: 0 }
+            : { width: columnWidth, marginHorizontal: COLUMN_MARGIN },
         ]}
       >
         {renderCustomHeader ? (
@@ -153,31 +135,30 @@ export class Column extends React.PureComponent<Props, State> {
           disableIntervalMomentum={true}
           scrollEventThrottle={0}
           onEndReachedThreshold={0.2}
-          onMomentumScrollEnd={this.onMomentumScrollEnd}
-          onScrollEndDrag={this.onScrollEndDrag}
+          onMomentumScrollEnd={this.endScrolling}
+          onScrollEndDrag={this.endScrolling}
           onViewableItemsChanged={this.handleChangeVisibleItems}
-          viewabilityConfig={this.viewabilityConfig}
-          renderItem={(item) => (
+          viewabilityConfig={VIEWABILITY_CONFIG}
+          renderItem={({ item }: ListRenderItemInfo<CardModel>) => (
             <View
-              key={item.item.id}
-              ref={(ref) => item.item.setRef(ref)}
-              onLayout={() => item.item.validateAndMeasure()}
+              ref={(ref) => item.setRef(ref)}
+              onLayout={() => item.validateAndMeasure()}
             >
-              {renderCardItem(item.item)}
+              {renderCardItem(item)}
             </View>
           )}
-          keyExtractor={(item, index) => item.id ?? `item-index-${index}`}
+          keyExtractor={this.keyExtractor}
           scrollEnabled={!movingMode}
           onContentSizeChange={this.onContentSizeChange}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             renderEmptyColumn ? renderEmptyColumn(column) : <EmptyColumn />
           }
-          contentContainerStyle={{ paddingTop: RFValue(5) }}
+          contentContainerStyle={styles.listContent}
         />
       </View>
     );
-  };
+  }
 }
 
 export default Column;
@@ -189,13 +170,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     padding: 8,
   },
-  columnHeaderContainer: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 20,
-  },
-  columnHeaderTitle: {
-    fontSize: 16,
-    fontWeight: "bold",
+  listContent: {
+    paddingTop: RFValue(5),
   },
 });
